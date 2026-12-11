@@ -62,10 +62,27 @@ function RestrictedView() {
   );
 }
 
+const SESSION_KEY = "o2d_session";
+
+function readSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    return s && s.name ? s : null;
+  } catch { return null; }
+}
+
+function firstAllowedView(roles) {
+  const admin = roles.includes("Admin");
+  return admin || roles.includes("Dashboard")
+    ? "dashboard"
+    : Object.keys(VIEW_ROLE).find((v) => roles.includes(VIEW_ROLE[v])) || "dashboard";
+}
+
 function App() {
-  const [activeView, setActiveView] = useState("dashboard");
-  const [currentUser, setCurrentUser] = useState(null); // name string, null = not logged in
-  const [currentUserRoles, setCurrentUserRoles] = useState([]);
+  const [savedSession] = useState(readSession); // set only when "Remember me" was ticked
+  const [activeView, setActiveView] = useState(() => (savedSession ? firstAllowedView(savedSession.roles || []) : "dashboard"));
+  const [currentUser, setCurrentUser] = useState(savedSession ? savedSession.name : null); // name string, null = not logged in
+  const [currentUserRoles, setCurrentUserRoles] = useState(savedSession ? savedSession.roles || [] : []);
   const [navCounts, setNavCounts] = useState({});
   const [editOrderId, setEditOrderId] = useState(null);
 
@@ -133,19 +150,20 @@ function App() {
     setActiveView("verification");
   }
 
-  function handleLoginSuccess(user) {
+  function handleLoginSuccess(user, remember) {
+    try {
+      if (remember) localStorage.setItem(SESSION_KEY, JSON.stringify({ name: user.name, username: user.username, roles: user.roles || [] }));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch { /* storage blocked — ignore */ }
     setCurrentUser(user.name);
     setCurrentUserRoles(user.roles || []);
     // Land on the first view this user actually has access to, not a
     // hardcoded dashboard they might not be allowed to see.
-    const admin = (user.roles || []).includes("Admin");
-    const firstAllowed = admin || (user.roles || []).includes("Dashboard")
-      ? "dashboard"
-      : Object.keys(VIEW_ROLE).find((v) => (user.roles || []).includes(VIEW_ROLE[v])) || "dashboard";
-    setActiveView(firstAllowed);
+    setActiveView(firstAllowedView(user.roles || []));
   }
 
   function handleLogout() {
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
     setCurrentUser(null);
     setCurrentUserRoles([]);
     setEditOrderId(null);

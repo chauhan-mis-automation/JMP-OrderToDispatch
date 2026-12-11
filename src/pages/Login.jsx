@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import {
   ShieldCheck, Loader2, Boxes, CheckCircle2, FlaskConical,
-  ShoppingBasket, CalendarClock, Truck,
+  ShoppingBasket, CalendarClock, Truck, Eye, EyeOff,
 } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 
@@ -13,9 +13,17 @@ const PIPELINE_STAGES = [
   { label: "Dispatch", icon: Truck },
 ];
 
+const REMEMBER_KEY = "o2d_remember_user";
+
+function readRemembered() {
+  try { return localStorage.getItem(REMEMBER_KEY) || ""; } catch { return ""; }
+}
+
 export default function Login({ onSuccess }) {
-  const [userId, setUserId] = useState("");
+  const [userId, setUserId] = useState(readRemembered);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(() => !!readRemembered());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -39,7 +47,11 @@ export default function Login({ onSuccess }) {
         return;
       }
       const user = data[0];
-      onSuccess({ name: user.name, username: user.username, roles: user.roles });
+      try {
+        if (remember) localStorage.setItem(REMEMBER_KEY, userId.trim());
+        else localStorage.removeItem(REMEMBER_KEY);
+      } catch { /* storage blocked — ignore */ }
+      onSuccess({ name: user.name, username: user.username, roles: user.roles }, remember);
     } catch (err) {
       setError(err.message || "Connection error.");
       setLoading(false);
@@ -227,6 +239,19 @@ export default function Login({ onSuccess }) {
           transition: border-color .15s ease, box-shadow .15s ease;
         }
         .login-input:focus { border-color: #f5a623; box-shadow: 0 0 0 3px rgba(245,166,35,0.15); }
+        .login-pw-wrap { position: relative; }
+        .login-pw-wrap .login-input { padding-right: 46px; }
+        .login-pw-toggle {
+          position: absolute; right: 8px; top: 6px; width: 34px; height: 34px;
+          border: none; background: transparent; color: #8a8da0; cursor: pointer;
+          display: flex; align-items: center; justify-content: center; border-radius: 8px;
+        }
+        .login-pw-toggle:hover { color: #b5620f; background: #fdf3e4; }
+        .login-remember {
+          display: flex; align-items: center; gap: 8px; margin: -4px 0 16px 0;
+          font-size: 13px; color: #5b5f72; cursor: pointer; user-select: none;
+        }
+        .login-remember input { width: 16px; height: 16px; accent-color: #f5a623; cursor: pointer; margin: 0; }
         .login-error { background: #fdeceb; color: #c23c33; font-size: 12.5px; font-weight: 600; padding: 10px 13px; border-radius: 10px; margin-bottom: 16px; }
         .login-submit {
           width: 100%; border: none; display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -287,17 +312,36 @@ export default function Login({ onSuccess }) {
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
               placeholder="Enter your ID"
-              autoFocus
+              autoComplete="username"
+              autoFocus={!userId}
             />
 
             <label className="login-label">Password</label>
-            <input
-              className="login-input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-            />
+            <div className="login-pw-wrap">
+              <input
+                className="login-input"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="login-pw-toggle"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+
+            <label className="login-remember">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              Remember me
+            </label>
 
             {error && <div className="login-error">{error}</div>}
 
