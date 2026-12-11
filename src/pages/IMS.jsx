@@ -100,9 +100,10 @@ export default function IMS() {
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const [rmRes, fgRes, poItemsRes, dispatchRes, issueRes, sectionRes, uomRes] = await Promise.all([
+    const [rmRes, fgRes, fgNameRes, poItemsRes, dispatchRes, issueRes, sectionRes, uomRes] = await Promise.all([
       supabase.from("rm_stock").select("*, raw_materials(id, name, unit, item_code, category, section)").order("id"),
       supabase.from("fg_stock").select("*").order("item_name"),
+      supabase.from("fg_items").select("fg_id, fg_name, created_at"),
       supabase.from("purchase_order_items").select("*").gt("qty_received", 0),
       supabase.from("dispatch_logs").select("*"),
       supabase.from("material_issues").select("*, raw_materials(name, item_code, category, unit)").order("issue_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -112,7 +113,14 @@ export default function IMS() {
     if (rmRes.error) setError(rmRes.error.message);
     else setRmRows(rmRes.data || []);
     if (fgRes.error) setError(fgRes.error.message);
-    else setFgRows(fgRes.data || []);
+    else {
+      // attach the FG Name (e.g. "12MM SHUTRING PLYWOOD") so it can be shown and searched
+      const nameById = {}, addedById = {};
+      (fgNameRes.data || []).forEach((f) => { nameById[f.fg_id] = f.fg_name; addedById[f.fg_id] = f.created_at || ""; });
+      // FG rows are listed in the order they were added (the client's own sheet order), not A-Z
+      setFgRows((fgRes.data || []).map((r) => ({ ...r, fg_name: nameById[r.fg_id] || "", fg_added: addedById[r.fg_id] || "" }))
+        .sort((a, b) => (Date.parse(a.fg_added) || 0) - (Date.parse(b.fg_added) || 0) || String(a.fg_id).localeCompare(String(b.fg_id))));
+    }
     setPoItems(poItemsRes.data || []);
     setDispatchLogs(dispatchRes.data || []);
     setIssueLog(issueRes.data || []);
@@ -226,7 +234,8 @@ export default function IMS() {
     const fg = fgRows.map((r) => ({
       key: `fg_${r.id}`, kind: "FG", rowId: r.id,
       code: r.fg_id || "-",
-      name: r.item_name,
+      name: r.fg_name || r.item_name,
+      itemName: r.item_name,
       category: "Finished Goods",
       section: "",
       specs: `${r.brand || "-"}, ${r.size}, ${r.thickness}`,
@@ -249,9 +258,10 @@ export default function IMS() {
       if (categoryFilter && row.category !== categoryFilter) return false;
       if (sectionFilter && row.section !== sectionFilter) return false;
       if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        const hay = `${row.code} ${row.name} ${row.specs}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        // every typed word must be found somewhere in the row, in any order ("12mm plywood gurjan 8x4")
+        const hay = `${row.code} ${row.name} ${row.itemName || ""} ${row.specs}`.toLowerCase();
+        const words = search.trim().toLowerCase().split(/\s+/);
+        if (!words.every((w) => hay.includes(w))) return false;
       }
       return true;
     });
